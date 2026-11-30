@@ -1,0 +1,64 @@
+# @package train
+# Training settings shared by the 5 models in the paper. Each model's config inherits
+# this and only specifies the condition and augmentation.
+name: ???
+output_dir: ${data_root}/experiments/${train.name}
+# muvap (ASD embeddings only) or gmuvap (ASD embeddings and GSE profile).
+condition: ???
+seed: 0
+max_steps: 5000
+# 1 step is an update from the gradients of batch_size × gradient_accumulation_steps (60) windows.
+batch_size: 12
+gradient_accumulation_steps: 5
+# Note: The sequence of training windows depends on the number of workers
+# (pyscripts.datasets.meetings.TrainWindows).
+num_workers: 4
+mixed_precision: bf16
+# Number of frames in the span where the loss is computed (500 is 40 seconds). A window is this
+# plus the prefix and 25 frames for the future labels.
+segment_frames: 500
+# Number of leading frames given only as context and not used for the loss (125 is 10 seconds).
+prefix_frames: 125
+# Number of most recent frames read by temporal attention (including the VAP backbone) (125 is 10
+# seconds).
+context_frames: 125
+# Number of per-speaker temporal and speaker-wise attention blocks placed before the SVAP head and
+# before the gMuVAP current-utterance head.
+svap_layers: 2
+speaker_layers: 2
+log_every_steps: 50
+validation_every_steps: 500
+# Number of speakers (AMI meetings have 4 participants, except for 3 meetings; a 5th participant is
+# used only as a non-target in the guide).
+max_speakers: 4
+# Same fusion part as the official muvap-role-mimi (intra-frame cross-attention and a causal
+# Transformer).
+fusion:
+  frame: {d_model: 256, m_ff: 4, n_heads: 4, n_layers: 1, dropout: 0.1, activation: GELU}
+  temporal:
+    d_model: 256
+    m_ff: 4
+    n_heads: 4
+    n_layers: 1
+    dropout: 0.1
+    activation: GELU
+    causal: true
+    pos_encoding: alibi
+# face dropout: for each window, with probability subset_prob, drop the faces of some speakers (1 or
+# more, up to all) at all times; with probability short_prob, drop each speaker's face short_count
+# times, each over a short interval of short_seconds seconds. The remaining windows drop nothing.
+# The probabilities are set in each model's config.
+face_drop:
+  short_prob: ???
+  subset_prob: ???
+  short_seconds: [0.2, 1.0]
+  short_count: [10, 10]
+# speaker profile dropout: in windows with this probability, disable the profile of some speakers
+# from the start of the window up to a random time (gMuVAP only). The probability is set in each
+# model's config.
+profile_drop: ???
+optimizer:
+  lr: 2.0e-4
+  weight_decay: 1.0e-2
+  warmup_steps: 500
+  max_grad_norm: 1.0

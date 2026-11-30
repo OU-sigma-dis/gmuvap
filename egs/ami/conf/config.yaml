@@ -1,0 +1,113 @@
+# SPDX-License-Identifier: Apache-2.0
+# The model to train is chosen from the 5 paper models in conf/model/ (shared part in _common.yaml).
+
+defaults:
+  - _self_
+  - model: gmuvap
+  # Do not create Hydra log files. Training logs are kept in train.output_dir/train.log.
+  - override hydra/job_logging: stdout
+
+# Do not create Hydra's outputs/<date>/<time>/ (logs and .hydra/).
+hydra:
+  output_subdir: null
+  run:
+    dir: .
+  job_logging:
+    formatters:
+      simple:
+        format: '[%(asctime)s][%(name)s][%(levelname)s] - %(message)s'
+
+data_root: ${oc.env:AMI_ROOT,data/ami}
+
+# Official MuVAP release (weights of the VAP backbone vap-role-mimi-12hz and the ASD asd-mimi).
+official:
+  hf_repo: Haotian-Qi/MuVAP
+  hf_revision: dc1e09b6e9d43ba13102f8c78dd4f58012e27bb3
+  root: ${data_root}/official
+vap_weights: ${official.root}/vap-role-mimi-12hz
+
+# Release of the paper's trained models (GSE and the 5 AMI models) and ASD embeddings from AMI
+# video. Note: Mimi latents are not distributed because they can almost be inverted back to audio
+# (audio is taken from the official source so that AMI deletion requests can be honored).
+release:
+  hf_repo: nehi-h/gmuvap
+  hf_revision: main
+download:
+  # If true, also fetch the release, which lets you skip video and ASD (video in stage 1, stage 3)
+  # and training (VoxCeleb recipe, stage 5).
+  release: false
+  # Splits for which to fetch the release's ASD embeddings (dev and eval if only evaluating).
+  splits: [train, dev, eval]
+# Checkpoint of GuidedFastDiar (large) trained with the VoxCeleb recipe.
+gse_checkpoint: ${data_root}/experiments/gse/best.pt
+
+# Per-meeting shards (participants and word-level activity) built in stage 2 from the AMI
+# annotations. The split lists in conf/splits/ are the full-corpus-ASR partition (the same meeting
+# IDs as Kaldi egs/ami/s5/local/split_{train,dev,eval}.orig).
+meetings:
+  root: ${data_root}/meetings
+  # Extracted ami_public_manual annotations fetched from the AMI site.
+  annotations: ${data_root}/annotations
+  # Directory holding <meeting>/audio/<meeting>.Mix-Headset.wav fetched from the AMI site.
+  audio_root: ${data_root}/amicorpus
+  splits: [train, dev, eval]
+
+mimi_latents:
+  root: ${data_root}/mimi_latents
+  model: kyutai/mimi
+  revision: 89091b3e466eb6a9d11e537bf26b144f194978f7
+  splits: [train, dev, eval]
+  # Encode in 2-minute chunks with 48 seconds of preceding context (maximum error 1e-4 versus no
+  # chunking).
+  chunk_frames: 1500
+  context_frames: 600
+
+asd:
+  root: ${data_root}/asd
+  # Directory holding the official MuVAP repository (commit 0fe3c66).
+  code_root: ???
+  weights: ${official.root}/asd-mimi
+  meetings_xml: ${meetings.annotations}/corpusResources/meetings.xml
+  # Directory holding the low-resolution (352x288) frontal camera <meeting>.Closeup{1-4}.avi from
+  # the AMI site.
+  video_root: ${data_root}/video/low
+  # Detect faces on every 10th frame downscaled by half, and interpolate in between.
+  detect_every: 10
+  detect_scale: 0.5
+  # As in the official embedding extraction, pass 1000 frames at a time through ASD with 250 frames
+  # of preceding context.
+  window: 1000
+  context: 250
+
+# Profiles of the frozen GSE (cumulative mean from the start of the meeting), guided by the
+# ground-truth speech segments.
+profiles:
+  root: ${data_root}/profiles
+  splits: [train, dev, eval]
+  # Number of frames passed through GSE at once, and the context prepended to them (at least 97 - 1,
+  # the receptive field of GSE large minus 1).
+  chunk_frames: 1500
+  context_frames: 96
+
+evaluate:
+  name: gmuvap
+  checkpoint: ${data_root}/experiments/${evaluate.name}/best.pt
+  output_dir: ${data_root}/experiments/${evaluate.name}/evaluation
+  # Guide for the gMuVAP profile. oracle (ground-truth speech segments) or loop (the model's own
+  # prediction of current utterance).
+  guide: oracle
+  # Fraction of windows where each speaker's face is dropped, and the seed that varies the position
+  # of dropped spans for values other than 0 and 1.
+  face_drops: [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+  drop_seeds: [0, 1, 2, 3, 4]
+  # T0: the time when every speaker's speech has accumulated this many frames (about 1 second).
+  # Faces before it are not dropped.
+  start_frames: 13
+  exclude_meetings: [TS3003d]
+  # Number of windows per unit in which the dropped spans are drawn (set to reproduce the paper's
+  # positions; do not change).
+  batch_size: 12
+
+aggregate:
+  experiments_root: ${data_root}/experiments
+  output_dir: results

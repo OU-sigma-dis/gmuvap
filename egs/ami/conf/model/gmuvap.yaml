@@ -1,0 +1,12 @@
+# @package train
+# gMuVAP (proposed method). Both face dropout and speaker profile dropout.
+defaults:
+  - _common
+  - _self_
+
+name: gmuvap
+condition: gmuvap
+face_drop:
+  short_prob: 0.4
+  subset_prob: 0.6
+profile_drop: 0.3

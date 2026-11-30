@@ -1,0 +1,75 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "gmuvap"
+version = "0.1.0"
+description = "gMuVAP: guided speaker embedding based multiparty voice activity projection."
+readme = "README.md"
+requires-python = ">=3.11,<3.12"
+license = { file = "LICENSE" }
+dependencies = [
+    "beartype>=0.18,<1",
+    "einops>=0.8,<1",
+    "jaxtyping>=0.2,<1",
+    "torch>=2.14,<2.15",
+    "transformers>=5.17,<6",
+]
+
+[dependency-groups]
+# Dependencies only for the egs/ recipes. Not imported from the core (src/).
+egs = [
+    "accelerate>=1.10,<2",
+    "huggingface-hub>=1.5,<2",
+    "hydra-core>=1.3,<2",
+    "matplotlib>=3.9,<4",
+    "torchcodec>=0.16,<0.17",
+    "webdataset>=1,<2",
+]
+dev = [
+    "ruff>=0.12,<1",
+]
+# torch backend. The default is the CUDA build; on AMD GPUs select with uv sync --no-group cuda --group rocm.
+cuda = [
+    "torch>=2.14,<2.15",
+    "torchcodec>=0.16,<0.17",
+]
+rocm = [
+    "torch>=2.14,<2.15",
+    "torchcodec>=0.16,<0.17",
+    "triton-rocm",
+]
+
+[tool.uv]
+default-groups = ["dev", "egs", "cuda"]
+conflicts = [[{ group = "cuda" }, { group = "rocm" }]]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/gmuvap"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["src", "egs/voxceleb", "egs/ami"]
+# Keep the copy of the official MuVAP implementation as is.
+extend-exclude = ["src/gmuvap/third_party"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "NPY", "PD"]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-rocm", group = "rocm" }]
+triton-rocm = [{ index = "pytorch-rocm", group = "rocm" }]
+# Use the CPU build for audio I/O even on ROCm (the PyPI build targets the CUDA build of torch).
+torchcodec = [{ index = "pytorch-cpu", group = "rocm" }]
+
+[[tool.uv.index]]
+name = "pytorch-rocm"
+url = "https://download.pytorch.org/whl/rocm7.2"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true

@@ -1,0 +1,14 @@
+# @package train
+# MuVAP (baseline). With face dropout, without the current-utterance head.
+defaults:
+  - _common
+  - _self_
+
+name: muvap
+condition: muvap
+face_drop:
+  short_prob: 0.4
+  subset_prob: 0.6
+profile_drop: 0.0
+# There is no current-utterance head, so the layers before it are not added either.
+speaker_layers: 0

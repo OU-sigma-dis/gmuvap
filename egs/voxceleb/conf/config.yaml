@@ -1,0 +1,102 @@
+# SPDX-License-Identifier: Apache-2.0
+
+defaults:
+  - _self_
+  # Do not create Hydra log files. Training logs are kept in train.output_dir/train.log.
+  - override hydra/job_logging: stdout
+
+# Do not create Hydra's outputs/<date>/<time>/ (logs, .hydra/).
+hydra:
+  output_subdir: null
+  run:
+    dir: .
+  job_logging:
+    formatters:
+      simple:
+        format: '[%(asctime)s][%(name)s][%(levelname)s] - %(message)s'
+
+data_root: ${oc.env:VOXCELEB_ROOT,data/voxceleb}
+
+download:
+  hf_repo: ProgramComputer/voxceleb
+  hf_revision: 6085a7c
+  # The text archive of the same name on HF holds frame metadata, so fetch the trial separately.
+  trial_url: https://mm.kaist.ac.kr/datasets/voxceleb/meta/veri_test2.txt
+
+prepare:
+  sample_rate: 16000
+  validation_fraction: 0.05
+  validation_seed: 42
+  # In containers os.cpu_count() may return the host core count, so state the allocated core count explicitly.
+  num_workers: 8
+
+shards:
+  max_shard_bytes: 1000000000
+  seed: 42
+
+mimi_latents:
+  output_root: ${data_root}/mimi_latents
+  model: kyutai/mimi
+  revision: 89091b3e466eb6a9d11e537bf26b144f194978f7
+  # Number of mixing passes per split. Pass i mixes each original shard with seed + i.
+  iterations:
+    development: 4
+    validation: 1
+  seed: 0
+  buffer_size: 500
+  batch_size: 16
+  num_workers: 8
+  # On GPU, replace Mimi's encoder Conv1d and transformer Linear with Triton fp32 implementations.
+  triton: true
+
+# Defaults are those of the paper's GSE (the large configuration of FASTDIAR).
+train:
+  name: gse
+  output_dir: ${data_root}/experiments/${train.name}
+  resume_from: null
+  seed: 0
+  # One step is an update with the gradient of batch_size × gradient_accumulation_steps (256) mixtures.
+  # 10k steps is about 2.56 million mixtures. The paper's best.pt is from step 9000.
+  max_steps: 10000
+  # Note: When few target speakers appear in one update, the gradient of the 6,845-speaker classifier becomes sparse,
+  # so use gradient accumulation to reach 256 mixtures. Only the BatchNorm statistics are per batch_size.
+  batch_size: 32
+  gradient_accumulation_steps: 8
+  # Note: The order of the training data depends on the number of workers (8 for the paper's GSE).
+  num_workers: 8
+  buffer_size: 1000
+  mixed_precision: bf16
+  gradient_checkpointing: false
+  # Apply torch.compile to the model of the training step (slow on the first step). Run with JAXTYPING_DISABLE=1.
+  compile: true
+  log_every_steps: 50
+  validation_every_steps: 1000
+  optimizer:
+    # Constant after warmup. Chosen for the effective batch size of 256 (FASTDIAR uses 1e-3 for distillation).
+    lr: 5.0e-4
+    weight_decay: 1.0e-2
+    warmup_steps: 500
+    max_grad_norm: 1.0
+  loss:
+    # Same AAM-softmax values as CAM++ in 3D-Speaker. The margin is increased linearly.
+    margin: 0.2
+    scale: 32.0
+    margin_warmup_steps: 1250
+    # Times at which fewer target frames than this (12 frames = 0.96 s) have occurred so far are excluded from the loss.
+    min_target_frames: 12
+  validation:
+    batch_size: 32
+    score_bins: 2000
+  # The large configuration of FASTDIAR (configs/large.json) without the time stride and kernel width.
+  # Each element of stages is [freq_stride, num_blocks, conv_exp, context_reduction].
+  model:
+    channels: 64
+    freq: 72
+    out_channels: 224
+    stages:
+      - [1, 3, 3, 64]
+      - [2, 4, 2, 64]
+      - [1, 5, 2, 48]
+      - [2, 5, 1, 48]
+      - [1, 4, 0.75, 32]
+      - [2, 3, 0.5, 24]

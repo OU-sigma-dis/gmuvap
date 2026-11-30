@@ -1,0 +1,12 @@
+# @package train
+# gMuVAP w/o face dropout (ablation).
+defaults:
+  - _common
+  - _self_
+
+name: gmuvap_noface
+condition: gmuvap
+face_drop:
+  short_prob: 0.0
+  subset_prob: 0.0
+profile_drop: 0.3
